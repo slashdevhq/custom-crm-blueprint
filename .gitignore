@@ -1,0 +1,10 @@
+__pycache__/
+
+# Real exports contain customer data. Only the made-up demo CSVs may be committed.
+*.csv
+*.xlsx
+!example/data/*.csv
+
+.env
+.env.*
+.DS_Store
