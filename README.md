@@ -152,9 +152,9 @@ erDiagram
 
 | Choice | What goes wrong | What this schema does |
 |---|---|---|
-| **Saving only the current stage** | You can never say how long deals take or where they stall | `deal_stage_history` gets a row for every visit. The database writes it, so no import or integration can skip it |
+| **Saving only the current stage** | You can never say how long deals take or where they stall | `deal_stage_history` gets a row for every visit. The database writes it, and the app's role can't change it |
 | **Making "Won" and "Lost" stages** | A lost deal no longer shows how far it got | Won and lost are a `status`. The stage stays where it was |
-| **Deleting for real** | One wrong click takes the history with it | `deleted_at` hides a record. The app's role can't remove companies, people or deals |
+| **Deleting for real** | One wrong click takes the history with it | `deleted_at` hides a record. The app's role can't remove companies, people, deals, stage history or the audit log |
 | **A separate table per kind of contact** | Calls, emails and notes sit in different tabs, and nobody sees the full story | One `activities` table. One email can link to three people and a deal without being copied |
 | **A new column for every wish** | Hundreds of columns that nobody dares to remove | `custom_fields` on each record, checked against a list of allowed fields. If you report on one every week, make it a real column |
 | **Custom fields with no rules** | "Industry", "industry" and "Indutsry" on different records | Unknown fields, wrong types and unlisted choices are refused |
@@ -164,7 +164,7 @@ erDiagram
 
 **A word that causes mix-ups:** in the schema, a *company* is a business you sell to. A *workspace* is a business that uses the CRM, which is you. If only one business will ever use it, you can skip the row security file.
 
-**One trap with row security:** PostgreSQL superusers [always bypass it](https://www.postgresql.org/docs/current/ddl-rowsecurity.html). Your app needs its own, ordinary login.
+**One trap with row security:** PostgreSQL superusers [always bypass it](https://www.postgresql.org/docs/current/ddl-rowsecurity.html). Your app needs its own, ordinary login. Invites and imports of old stage dates need a second, trusted one. The [schema notes](schema/README.md#two-logins) explain both.
 
 ---
 
@@ -314,8 +314,8 @@ Then HIPAA probably applies if you're a US medical practice or work for one. A c
 
 - **The advice is our opinion,** based on building CRMs. We build them for a living, so weigh it with that in mind.
 - **The schema is written from scratch** for this guide. It isn't the code of SlashCRM or of any client.
-- **We loaded the schema into PostgreSQL 16 and 18** and ran 31 checks that try to break its rules, such as linking a deal to another business's customer. All passed. We haven't tested it with a large database or in a live product.
-- **The example has 21 tests.** Some compare the reports with small cases worked out by hand. Others count the demo data a second way, without SQL. We also broke the queries on purpose in 19 ways, such as counting a deal once per contact, and the tests caught all 19.
+- **We loaded the schema into PostgreSQL 16 and 18** and ran 59 checks, such as trying to link a deal to another business's customer, read its data or forge the audit log. All passed. We also broke the schema on purpose in 19 ways, such as turning row security off on one table, and the checks caught all 19. We haven't tested it with a large database or in a live product.
+- **The example has 27 tests.** Some compare the reports with small cases worked out by hand. Others count the demo data a second way, without SQL. We also broke the queries on purpose in 25 ways, such as counting a deal once per contact, and the tests caught all 25.
 - **The product facts** come from each company's own help pages, opened on December 19, 2026. We didn't test their exports ourselves, and we don't rank CRMs.
 - **All the companies, people and deals in the example are made up.**
 
@@ -331,7 +331,6 @@ Then HIPAA probably applies if you're a US medical practice or work for one. A c
 |---|---|
 | A CRM built around how you sell | [Custom CRM development](https://slashdev.io/custom-crm-development) |
 | Your CRM connected to your other systems | [CRM integration](https://slashdev.io/crm-integration) |
-| A CRM that's already built | [SlashCRM](https://slashdev.io/products/crm), which is licensed to you |
 | To see what we've built | [Our portfolio](https://slashdev.io/our-portfolio) |
 
 When we build from scratch, you own the code and the data. Not sure which way to go? **[Book a call](https://slashdev.io/book)**. If buying is the better answer, we'll say so.

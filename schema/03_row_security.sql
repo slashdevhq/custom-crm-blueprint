@@ -16,6 +16,7 @@ $$ SELECT nullif(current_setting('app.workspace_id', true), '')::bigint $$;
 
 -- Every table with a workspace_id gets the same rule: you see and write only the
 -- workspace set for this transaction. If none is set, you see nothing.
+-- This runs once. A table you add later needs the same three commands by hand.
 DO $$
 DECLARE
   t text;
@@ -45,5 +46,8 @@ CREATE POLICY same_workspace ON users FOR SELECT
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO crm_app;
 REVOKE INSERT, UPDATE, DELETE ON workspaces, users FROM crm_app;
-REVOKE UPDATE, DELETE ON audit_log FROM crm_app;
+REVOKE INSERT, UPDATE, DELETE ON audit_log, deal_stage_history FROM crm_app;  -- only the triggers write here
+-- Adding a member would reveal any user's email, so invites go through the trusted role.
+REVOKE INSERT, UPDATE, DELETE ON memberships FROM crm_app;
+GRANT UPDATE (role_id, deactivated_at) ON memberships TO crm_app;
 REVOKE DELETE ON companies, people, deals FROM crm_app;  -- set deleted_at instead

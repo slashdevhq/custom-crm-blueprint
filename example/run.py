@@ -8,7 +8,7 @@ import csv
 import re
 import sqlite3
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -147,15 +147,15 @@ def show(rows, limit=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--csv", help="folder with your own CSV files")
-    parser.add_argument("--as-of", help="count as if today were this date, such as 2026-12-15")
+    parser.add_argument("--as-of", help="count up to the end of this day in UTC, such as 2026-12-15. Without it, up to now")
     args = parser.parse_args()
     if args.as_of:
         try:
-            as_of = datetime.strptime(args.as_of, "%Y-%m-%d").strftime("%Y-%m-%d 12:00:00")
+            as_of = datetime.strptime(args.as_of, "%Y-%m-%d").strftime("%Y-%m-%d 23:59:59")  # that whole day
         except ValueError:
             parser.error("--as-of should look like 2026-12-15")
     else:
-        as_of = datetime.now().strftime("%Y-%m-%d %H:%M:%S") if args.csv else DEMO_DATE
+        as_of = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if args.csv else DEMO_DATE
 
     try:
         db = load(args.csv or HERE / "data")

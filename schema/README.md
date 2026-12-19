@@ -5,7 +5,7 @@ Four files, for PostgreSQL 15 or newer. The [main guide](../README.md#the-data-m
 | File | What it does |
 |---|---|
 | [`01_tables.sql`](01_tables.sql) | The tables and the links between them |
-| [`02_triggers.sql`](02_triggers.sql) | Stage history, closing times, custom field checks and the audit log, all kept by the database |
+| [`02_triggers.sql`](02_triggers.sql) | Stage history, closing times, custom field checks and the audit log, written by the database |
 | [`03_row_security.sql`](03_row_security.sql) | Keeps workspaces apart. Skip it if only one business will ever use the database |
 | [`checks.sql`](checks.sql) | Tries to break the rules and reports what was blocked |
 
@@ -21,7 +21,7 @@ You need permission to create the `btree_gist` extension, and the `crm_app` role
 
 ## Check it
 
-With Docker installed, this starts an empty PostgreSQL, loads the files, runs 31 checks and removes the container:
+With Docker installed, this starts an empty PostgreSQL, loads the files, runs 59 checks and removes the container:
 
 ```bash
 sh schema/check.sh
@@ -29,7 +29,7 @@ sh schema/check.sh
 
 ## What your app has to do
 
-- Connect as a login that has the `crm_app` role, never as a superuser. Superusers skip row security.
+- Connect as a login that has the `crm_app` role, never as a superuser or the owner of the tables.
 - Start each transaction by saying who is acting:
 
 ```sql
@@ -41,7 +41,46 @@ COMMIT;
 ```
 
 - Check `role_permissions`. The database keeps workspaces apart, but it doesn't enforce roles inside one.
-- Handle sign-up, login and new workspaces with a separate, trusted role.
+- Set those two values itself, from the logged-in session. The database can't check them, so an app that can be tricked into setting another workspace or user can still read and log the wrong thing.
+
+## Two logins
+
+| | The app's login | The trusted login |
+|---|---|---|
+| **Used for** | Everything people do on screen | Sign-up, new workspaces, invites, and imports with old stage dates |
+| **Row security** | Always applies | Skipped, so its code has to check the workspace itself |
+| **Can add a member** | No. It could add any user and then read their email. It can change a member's role and deactivate them | Yes, after the invite is accepted |
+| **Can write stage history** | No. Moving a deal does it | Yes, to replace the row an import creates with the real dates |
+| **Can write to the audit log** | No. Changing a record does it | Keep this to the triggers too |
+
+```sql
+CREATE ROLE crm_app_login LOGIN IN ROLE crm_app;
+CREATE ROLE crm_trusted LOGIN BYPASSRLS;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO crm_trusted;
+REVOKE INSERT, UPDATE, DELETE ON audit_log FROM crm_trusted;
+```
+
+Give each a password from your secret store, and keep the trusted one in a small, separate part of your code. It should set `app.workspace_id` and `app.user_id` too, because the triggers need them.
+
+## When you add a table
+
+Row security isn't automatic. The loop in `03_row_security.sql` runs once, so a table you add later is **open to every workspace** until you protect it by hand. For a table called `quotes` with a `workspace_id`:
+
+```sql
+ALTER TABLE quotes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quotes FORCE ROW LEVEL SECURITY;
+CREATE POLICY one_workspace ON quotes
+  USING (workspace_id = app_workspace_id()) WITH CHECK (workspace_id = app_workspace_id());
+GRANT SELECT, INSERT, UPDATE, DELETE ON quotes TO crm_app;
+```
+
+Then add a row for both test workspaces in `checks.sql`. The checks fail if a table with a `workspace_id` isn't protected, or has no test rows.
+
+## What the audit log covers
+
+It records changes to companies, people, their email addresses and phone numbers, deals, roles, permissions and memberships. **It doesn't cover** anything else, such as notes, activities, tasks, teams, the links between people and deals, pipelines or custom field definitions. It also doesn't record who looked at something or exported it.
+
+The app's role can't add, change or delete log rows. **The owner of the tables still can:** they can `TRUNCATE` the log or switch its trigger off, and so can a superuser. If you need proof that holds up against your own administrators, copy the log to a separate system they can't edit.
 
 ## What it leaves out
 

@@ -3,12 +3,15 @@
 Small cases worked out by hand, plus a second way of counting the demo data.
 """
 import csv
+import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import make_data
@@ -105,6 +108,11 @@ class ByHand(unittest.TestCase):
         self.deal([(1, 1, 2), (3, 2, 3)], "won")  # never in B
         self.assertEqual(self.rows("02_stage_conversion", "stage", "reached", "moved_on_pct"), [("A", 1, 100.0), ("B", 1, 100.0), ("C", 1, 100.0)])
 
+    def test_conversion_leaves_out_deleted_deals(self):
+        self.deal([(1, 1, 2)], "lost")
+        self.deal([(1, 1, 2), (2, 2, 3)], "won", deleted=day(4))
+        self.assertEqual(self.rows("02_stage_conversion", "reached", "moved_on_pct")[:2], [(1, 0.0), (0, None)])
+
     def test_conversion_keeps_pipelines_apart(self):
         self.deal([(1, 1, 2)], "lost")
         self.deal([(9, 1, 2)], "won", pipeline=2)
@@ -122,6 +130,12 @@ class ByHand(unittest.TestCase):
         self.deal([(1, 21, None)])         # 10 days so far
         self.deal([(1, 1, 2), (2, 2, 4), (1, 4, None)])  # back in A: 1 + 27 = 28 days so far
         self.assertEqual(self.rows("03_days_in_stage", "deals_finished", "avg_days", "deals_there_now", "avg_days_so_far")[0], (1, 4.0, 2, 19.0))
+
+    def test_days_leave_out_deleted_deals(self):
+        self.deal([(1, 1, 3)], "lost")
+        self.deal([(1, 1, 21)], "lost", deleted=day(22))
+        self.deal([(1, 1, None)], deleted=day(2))
+        self.assertEqual(self.rows("03_days_in_stage", "deals_finished", "avg_days", "deals_there_now")[0], (1, 2.0, 0))
 
     def test_days_stop_when_the_deal_closes(self):
         self.deal([(1, 1, 2)], "won")  # closed on day 2, and today is day 31
@@ -141,6 +155,17 @@ class ByHand(unittest.TestCase):
         self.deal([(1, 1, 5)], "lost")  # closed deals need no next step
         self.assertEqual(dict(self.rows("04_no_next_step", "deal", "why")), {
             "none": "no task", "done": "no task", "overdue": "overdue or undated task", "undated": "overdue or undated task"})
+
+    def test_next_step_leaves_out_deleted_deals(self):
+        self.deal([(1, 1, None)], deleted=day(2))
+        self.assertEqual(self.rows("04_no_next_step", "deal"), [])
+
+    def test_last_contact_leaves_out_deleted_activities(self):
+        deal = self.deal([(1, 1, None)])
+        self.activity(deal, day(11))
+        self.activity(deal, day(30))
+        self.db.execute("UPDATE activities SET deleted_at = ? WHERE occurred_at = ?", (day(31), day(30)))
+        self.assertEqual(self.rows("04_no_next_step", "days_since_contact"), [(20,)])
 
     def test_last_contact_is_the_latest_one_that_has_happened(self):
         deal = self.deal([(1, 1, None)])
@@ -228,6 +253,25 @@ class Loading(unittest.TestCase):
         self.assertIn("FOREIGN KEY", self.broken("tasks", lambda t: t + "99999,Call,88888,2026-12-20,\n"))
         self.assertIn("should look like", self.broken("tasks", lambda t: t + "99999,Call,1,12/20/2026,\n"))
         self.assertIn("no column", self.broken("deals", lambda t: t.replace("closed_at", "closed", 1)))
+
+    def run_with_a_deal_from(self, when, *extra):
+        with tempfile.TemporaryDirectory() as folder:
+            shutil.copytree(HERE / "data", folder, dirs_exist_ok=True)
+            with open(Path(folder) / "deals.csv", "a") as f:
+                f.write(f"99999,DEMO-NEW,1,1,1,1,1,100,USD,open,{when},,\n")
+            with open(Path(folder) / "deal_stage_history.csv", "a") as f:
+                f.write(f"99999,99999,1,{when},\n")
+            return subprocess.run([sys.executable, HERE / "run.py", "--csv", folder, *extra], capture_output=True, text=True,
+                                  env={**os.environ, "TZ": "XXX+11"})  # a computer 11 hours behind UTC
+
+    def test_now_is_utc_like_the_data(self):
+        hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+        result = self.run_with_a_deal_from(f"{hour_ago:%Y-%m-%d %H:%M:%S}")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_as_of_includes_that_whole_day(self):
+        self.assertEqual(self.run_with_a_deal_from("2026-12-20 18:00:00", "--as-of", "2026-12-20").returncode, 0)
+        self.assertIn("after 2026-12-19", self.run_with_a_deal_from("2026-12-20 18:00:00", "--as-of", "2026-12-19").stderr)
 
     def test_broken_stage_history_is_refused(self):
         self.assertIn("no stage history", self.broken("deal_stage_history", lambda t: re.sub(r"\n\d+,1,[^\n]*", "", t)))

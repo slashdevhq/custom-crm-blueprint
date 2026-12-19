@@ -37,6 +37,7 @@ CREATE TABLE roles (
 
 -- What a role may do, and on whose records. No row means not allowed.
 CREATE TABLE role_permissions (
+  id            bigint GENERATED ALWAYS AS IDENTITY UNIQUE,  -- the audit log points here
   workspace_id  bigint NOT NULL,
   role_id       bigint NOT NULL,
   resource      text NOT NULL CHECK (resource IN
@@ -49,7 +50,10 @@ CREATE TABLE role_permissions (
 
 -- A user inside a workspace. When someone leaves, set deactivated_at.
 -- Don't delete the row: their deals and calls still need an owner name.
+-- Adding a member reveals that user's name and email, so the app's own role can't
+-- do it. Send invites through a separate, trusted role (see schema/README.md).
 CREATE TABLE memberships (
+  id              bigint GENERATED ALWAYS AS IDENTITY UNIQUE,  -- the audit log points here
   workspace_id    bigint NOT NULL REFERENCES workspaces,
   user_id         bigint NOT NULL REFERENCES users,
   role_id         bigint NOT NULL,
@@ -244,8 +248,8 @@ CREATE TABLE deal_people (
 );
 CREATE INDEX deal_people_person ON deal_people (person_id);
 
--- One row per visit to a stage. Filled in by a trigger (02_triggers.sql), so no
--- screen, import or integration can move a deal without leaving a record.
+-- One row per visit to a stage. Filled in by a trigger (02_triggers.sql). The app's
+-- own role can read it, but can't add, change or delete rows.
 CREATE TABLE deal_stage_history (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   workspace_id  bigint NOT NULL,
@@ -402,7 +406,9 @@ CREATE TABLE external_refs (
   FOREIGN KEY (workspace_id, deal_id) REFERENCES deals (workspace_id, id)
 );
 
--- Who changed what, and from what. Written by a trigger. Rows can't be edited.
+-- Who changed what, and from what. Written by a trigger on companies, people, their
+-- emails and phones, deals, roles, permissions and memberships. Other tables aren't covered.
+-- The app's own role can read it, but can't write to it.
 CREATE TABLE audit_log (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   workspace_id  bigint NOT NULL REFERENCES workspaces,

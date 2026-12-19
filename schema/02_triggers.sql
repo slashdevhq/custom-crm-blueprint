@@ -3,6 +3,12 @@
 -- The app says who is acting, once per transaction:
 --   SET LOCAL app.workspace_id = '1';
 --   SET LOCAL app.user_id = '7';
+--
+-- The database believes what the app says here. It can't check who is really logged in.
+--
+-- Two functions below are SECURITY DEFINER: they run with the rights of the role that
+-- loaded this file, so they can write to tables the app's own role can't touch. That is
+-- why they have a fixed search_path, and why nobody else may attach them to a table.
 
 CREATE FUNCTION app_user_id() RETURNS bigint LANGUAGE sql STABLE AS
 $$ SELECT nullif(current_setting('app.user_id', true), '')::bigint $$;
@@ -22,14 +28,19 @@ CREATE TRIGGER notes_updated     BEFORE UPDATE ON notes     FOR EACH ROW EXECUTE
 
 -- -------------------------------------------------------------- closing deals
 
--- Closing a deal stamps the time. Reopening clears it, and the lost reason.
+-- Closing a deal stamps the time, and reopening clears it. Only lost deals keep a lost
+-- reason. Leave closed_at empty to use the database's clock.
 CREATE FUNCTION set_deal_closed_at() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF NEW.status <> 'lost' THEN
+    NEW.lost_reason_id := NULL;
+  END IF;
   IF NEW.status = 'open' THEN
     NEW.closed_at := NULL;
-    NEW.lost_reason_id := NULL;
   ELSIF NEW.closed_at IS NULL THEN
     NEW.closed_at := clock_timestamp();
+  ELSIF NEW.closed_at > clock_timestamp() THEN
+    RAISE EXCEPTION 'closed_at is in the future. Use expected_close_on for a date you hope for';
   END IF;
   RETURN NEW;
 END $$;
@@ -40,13 +51,16 @@ CREATE TRIGGER deals_closed_at BEFORE INSERT OR UPDATE OF status, closed_at ON d
 -- -------------------------------------------------------------- stage history
 
 -- A new deal opens its first row. A move closes one row and opens the next.
--- Winning or losing closes the last row. Reopening starts a new one.
+-- Winning or losing closes the last row. Reopening starts a new one. Moving and
+-- closing in one step counts as no time at all in the last stage.
 --
--- Importing old deals: this creates one row per deal, from created_at to
--- closed_at. If the old system has real stage dates, replace those rows with them.
-CREATE FUNCTION track_deal_stage() RETURNS trigger LANGUAGE plpgsql AS $$
+-- Importing old deals: this creates one row per deal, from created_at to closed_at.
+-- If the old system has real stage dates, replace those rows with them. The app's own
+-- role can't do that, so run the import as the trusted role (see schema/README.md).
+CREATE FUNCTION track_deal_stage() RETURNS trigger LANGUAGE plpgsql
+  SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  moment timestamptz := clock_timestamp();
+  moment timestamptz := coalesce(NEW.closed_at, clock_timestamp());  -- a closed deal ends when it closed
 BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO deal_stage_history (workspace_id, deal_id, stage_id, entered_at, left_at, moved_by)
@@ -68,19 +82,17 @@ BEGIN
   END IF;
 
   IF OLD.status = 'open' THEN
-    UPDATE deal_stage_history
-       SET left_at = CASE WHEN NEW.status = 'open' OR NEW.stage_id <> OLD.stage_id
-                          THEN moment ELSE NEW.closed_at END
-     WHERE deal_id = NEW.id AND left_at IS NULL;
+    UPDATE deal_stage_history SET left_at = moment WHERE deal_id = NEW.id AND left_at IS NULL;
   END IF;
 
   IF NEW.status = 'open' OR NEW.stage_id <> OLD.stage_id THEN
     INSERT INTO deal_stage_history (workspace_id, deal_id, stage_id, entered_at, left_at, moved_by)
-    VALUES (NEW.workspace_id, NEW.id, NEW.stage_id, moment,
-            CASE WHEN NEW.status = 'open' THEN NULL ELSE greatest(NEW.closed_at, moment) END, app_user_id());
+    VALUES (NEW.workspace_id, NEW.id, NEW.stage_id, moment, NEW.closed_at, app_user_id());
   END IF;
   RETURN NULL;
 END $$;
+
+REVOKE EXECUTE ON FUNCTION track_deal_stage() FROM PUBLIC;
 
 CREATE TRIGGER deals_stage_history AFTER INSERT OR UPDATE OF stage_id, status, closed_at ON deals
   FOR EACH ROW EXECUTE FUNCTION track_deal_stage();
@@ -131,7 +143,9 @@ CREATE TRIGGER deals_custom_fields     BEFORE INSERT OR UPDATE OF custom_fields 
 
 -- ------------------------------------------------------------------ audit log
 
-CREATE FUNCTION write_audit_log() RETURNS trigger LANGUAGE plpgsql AS $$
+-- To cover another table, give it an id and a workspace_id, and add a trigger below.
+CREATE FUNCTION write_audit_log() RETURNS trigger LANGUAGE plpgsql
+  SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   old_row jsonb := CASE WHEN TG_OP = 'INSERT' THEN '{}' ELSE to_jsonb(OLD) END;
   new_row jsonb := CASE WHEN TG_OP = 'DELETE' THEN '{}' ELSE to_jsonb(NEW) END;
@@ -153,10 +167,19 @@ BEGIN
   RETURN NULL;
 END $$;
 
+REVOKE EXECUTE ON FUNCTION write_audit_log() FROM PUBLIC;
+
 CREATE TRIGGER companies_audit AFTER INSERT OR UPDATE OR DELETE ON companies FOR EACH ROW EXECUTE FUNCTION write_audit_log();
 CREATE TRIGGER people_audit    AFTER INSERT OR UPDATE OR DELETE ON people    FOR EACH ROW EXECUTE FUNCTION write_audit_log();
 CREATE TRIGGER deals_audit     AFTER INSERT OR UPDATE OR DELETE ON deals     FOR EACH ROW EXECUTE FUNCTION write_audit_log();
+CREATE TRIGGER person_emails_audit    AFTER INSERT OR UPDATE OR DELETE ON person_emails    FOR EACH ROW EXECUTE FUNCTION write_audit_log();
+CREATE TRIGGER person_phones_audit    AFTER INSERT OR UPDATE OR DELETE ON person_phones    FOR EACH ROW EXECUTE FUNCTION write_audit_log();
+CREATE TRIGGER roles_audit            AFTER INSERT OR UPDATE OR DELETE ON roles            FOR EACH ROW EXECUTE FUNCTION write_audit_log();
+CREATE TRIGGER role_permissions_audit AFTER INSERT OR UPDATE OR DELETE ON role_permissions FOR EACH ROW EXECUTE FUNCTION write_audit_log();
+CREATE TRIGGER memberships_audit      AFTER INSERT OR UPDATE OR DELETE ON memberships      FOR EACH ROW EXECUTE FUNCTION write_audit_log();
 
+-- This stops everyday mistakes by any role. It can't stop the table's owner, who can
+-- still TRUNCATE the log or switch the trigger off. Never let the app log in as the owner.
 CREATE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'The audit log can only be added to';
