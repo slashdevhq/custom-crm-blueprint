@@ -314,7 +314,7 @@ Then HIPAA probably applies if you're a US medical practice or work for one. A c
 
 - **The advice is our opinion,** based on building CRMs. We build them for a living, so weigh it with that in mind.
 - **The schema is written from scratch** for this guide. It isn't the code of SlashCRM or of any client.
-- **We loaded the schema into PostgreSQL 16 and 18** and ran 81 checks, such as trying to link a deal to another business's customer, read its data or forge the audit log. All passed. We also broke the schema on purpose in 31 ways, such as turning row security off on one table, and the checks caught all 31. We haven't tested it with a large database or in a live product.
+- **We loaded the schema into PostgreSQL 16 and 18** and ran 82 checks, such as trying to link a deal to another business's customer, read its data or forge the audit log. All passed. We also broke the schema on purpose in 31 ways, such as turning row security off on one table, and the checks caught all 31. We haven't tested it with a large database or in a live product.
 - **The example has 27 tests.** Some compare the reports with small cases worked out by hand. Others count the demo data a second way, without SQL. We also broke the queries on purpose in 25 ways, such as counting a deal once per contact, and the tests caught all 25.
 - **The product facts** come from each company's own help pages, opened on December 19, 2026. We didn't test their exports ourselves, and we don't rank CRMs.
 - **All the companies, people and deals in the example are made up.**

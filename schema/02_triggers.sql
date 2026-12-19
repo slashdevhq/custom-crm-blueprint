@@ -53,6 +53,9 @@ BEGIN
     SELECT max(entered_at) INTO last_entered FROM deal_stage_history
      WHERE workspace_id = NEW.workspace_id AND deal_id = NEW.id;
   END IF;
+  IF NEW.status <> 'open' AND last_entered > clock_timestamp() THEN
+    RAISE EXCEPTION 'the deal entered its last stage in the future, on %. Check created_at', last_entered;
+  END IF;
   IF NEW.closed_at < last_entered THEN
     IF NEW.closed_at < now() THEN
       RAISE EXCEPTION 'closed_at is before the deal entered its last stage, on %', last_entered;

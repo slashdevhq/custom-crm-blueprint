@@ -193,6 +193,7 @@ SELECT pg_temp.must_be('and the deal and its history agree on the time',
 SELECT pg_temp.must_fail('a closing date before the deal entered its last stage', 'UPDATE deals SET closed_at = ''2025-06-01'' WHERE id = 6', 'before the deal entered');
 
 -- Closing dates and lost reasons
+SELECT pg_temp.must_fail('closing a deal that was created in the future', 'INSERT INTO deals (workspace_id, pipeline_id, stage_id, name, created_at, status) SELECT workspace_id, pipeline_id, stage_id, ''DEMO future'', now() + interval ''30 days'', ''won'' FROM deals WHERE id = 5', 'in the future, on');
 SELECT pg_temp.must_fail('a closing date in the future', 'UPDATE deals SET status = ''won'', closed_at = now() + interval ''2 days'' WHERE id = 5', 'in the future');
 UPDATE deals SET status = 'lost', lost_reason_id = 1 WHERE id = 5;
 SELECT pg_temp.must_work('a lost deal with a reason can become won', 'UPDATE deals SET status = ''won'' WHERE id = 5');
@@ -332,7 +333,7 @@ SELECT pg_temp.must_be('a deleted email address is in the audit log',
 RESET ROLE;
 
 -- Did every check run? Change this number when you add one.
-\set expected_checks 81
+\set expected_checks 82
 DO $$ BEGIN RAISE NOTICE '% checks passed', current_setting('checks.passed'); END $$;
 SELECT CASE WHEN current_setting('checks.passed')::int = :expected_checks THEN 'complete' ELSE 'skipped' END AS run \gset
 SELECT :'run' = 'complete' AS complete \gset

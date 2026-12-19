@@ -21,7 +21,7 @@ You need permission to create the `btree_gist` extension, and the `crm_app` role
 
 ## Check it
 
-With Docker installed, this starts an empty PostgreSQL, loads the files, runs 81 checks and removes the container:
+With Docker installed, this starts an empty PostgreSQL, loads the files, runs 82 checks and removes the container:
 
 ```bash
 sh schema/check.sh
@@ -74,7 +74,7 @@ CREATE POLICY one_workspace ON quotes
 GRANT SELECT, INSERT, UPDATE, DELETE ON quotes TO crm_app;
 ```
 
-**Start every unique key with `workspace_id`,** such as `UNIQUE (workspace_id, number)`. Otherwise a "duplicate" error can tell one workspace what another one has.
+**Start every unique key with `workspace_id`,** such as `UNIQUE (workspace_id, number)`. A plain `id` is the one exception: it can only show that a number is in use. Otherwise a "duplicate" error can tell one workspace what another one has.
 
 **Create views with `security_invoker`.** A normal view reads its tables with the rights of whoever created it, so it can skip row security:
 
@@ -86,7 +86,7 @@ GRANT SELECT ON open_deals TO crm_app;
 
 A materialized view can't have row security at all, so don't let the app's role read one.
 
-Then add a row for both test workspaces in `checks.sql`. The checks fail if a table with a `workspace_id` isn't protected or has no test rows, if a unique key doesn't start with `workspace_id`, or if a view skips `security_invoker`.
+Then add a row for both test workspaces in `checks.sql`. The checks fail if a table with a `workspace_id` isn't protected or has no test rows, if a unique key other than a plain `id` doesn't start with `workspace_id`, or if a view skips `security_invoker`.
 
 ## What the audit log covers
 

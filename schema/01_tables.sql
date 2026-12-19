@@ -8,7 +8,7 @@
 -- Every table carries workspace_id, and every link between tables includes it.
 -- That way a deal in one workspace can never point at a company in another.
 --
--- Every unique key starts with workspace_id too. Otherwise a "duplicate" error could
+-- Every unique key starts with workspace_id too, apart from plain IDs. Otherwise a "duplicate" error could
 -- tell one workspace what another one has, even though it can't see the row.
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;  -- needed for the "no overlap" rule on stage history
