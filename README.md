@@ -285,10 +285,10 @@ Copy them, change them, and use them with any company.
 Buy one if you sell the way most teams do. Build one if your process is what sets you apart, you've tried to make a product fit, and you can look after it for years.
 
 **How much does a custom CRM cost?**
-It depends mostly on how many systems it connects to, how messy your old data is, and whether you have rules such as HIPAA to follow. We publish our typical ranges on our [custom CRM page](https://slashdev.io/custom-crm-development). When you compare with a subscription, include upkeep for the years you plan to use it.
+It depends mostly on how many systems it connects to, how messy your old data is, and whether you have rules such as HIPAA to follow. Our [three-year comparison with Salesforce](https://slashdev.io/playbooks/custom-crm-vs-salesforce-3-year-tco) shows how the costs add up. When you compare with a subscription, include upkeep for the years you plan to use it.
 
 **Who builds custom CRMs?**
-Software development companies, freelancers, or your own team. [Slashdev](https://slashdev.io/custom-crm-development), which wrote this guide, is one of those companies. Whoever you consider, ask to see a CRM they built that's in use today, and use [these questions](templates/05-questions-for-a-development-company.md).
+Software development companies, freelancers, or your own team. [Slashdev](https://slashdev.io), which wrote this guide, is one of those companies. Whoever you consider, ask to see a CRM they built that's in use today, and use [these questions](templates/05-questions-for-a-development-company.md).
 
 **Can I build a CRM with AI tools or no-code?**
 Yes, for a small team and simple needs, and it's a good way to find out what you want. Before real customer data goes in, have someone check the logins, permissions, backups and export.
@@ -329,8 +329,9 @@ Then HIPAA probably applies if you're a US medical practice or work for one. A c
 
 | If you need | Start here |
 |---|---|
-| A CRM built around how you sell | [Custom CRM development](https://slashdev.io/custom-crm-development) |
-| Your CRM connected to your other systems | [CRM integration](https://slashdev.io/crm-integration) |
+| A CRM built around how you sell | [Custom CRM or Salesforce](https://slashdev.io/playbooks/custom-crm-vs-salesforce-3-year-tco) |
+| A CRM for a healthcare company | [Custom CRM, HubSpot or Salesforce in healthcare](https://slashdev.io/healthcare/custom-crm-healthcare-vs-hubspot-salesforce) |
+| To replace an old system step by step | [Running old and new side by side](https://slashdev.io/playbooks/side-by-side-modernizing-legacy-industry-erps) |
 | To see what we've built | [Our portfolio](https://slashdev.io/our-portfolio) |
 
 When we build from scratch, you own the code and the data. Not sure which way to go? **[Book a call](https://slashdev.io/book)**. If buying is the better answer, we'll say so.
