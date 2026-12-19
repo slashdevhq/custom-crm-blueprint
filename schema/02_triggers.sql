@@ -30,7 +30,13 @@ CREATE TRIGGER notes_updated     BEFORE UPDATE ON notes     FOR EACH ROW EXECUTE
 
 -- Closing a deal stamps the time, and reopening clears it. Only lost deals keep a lost
 -- reason. Leave closed_at empty to use the database's clock.
+--
+-- now() is the time the transaction began, so it can be a moment before a move made in
+-- that same transaction. Then the deal closes at the time of the move. Any other closing
+-- date before the deal entered its last stage is refused.
 CREATE FUNCTION set_deal_closed_at() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  last_entered timestamptz := NEW.created_at;
 BEGIN
   IF NEW.status <> 'lost' THEN
     NEW.lost_reason_id := NULL;
@@ -41,6 +47,17 @@ BEGIN
     NEW.closed_at := clock_timestamp();
   ELSIF NEW.closed_at > clock_timestamp() THEN
     RAISE EXCEPTION 'closed_at is in the future. Use expected_close_on for a date you hope for';
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    SELECT max(entered_at) INTO last_entered FROM deal_stage_history
+     WHERE workspace_id = NEW.workspace_id AND deal_id = NEW.id;
+  END IF;
+  IF NEW.closed_at < last_entered THEN
+    IF NEW.closed_at < now() THEN
+      RAISE EXCEPTION 'closed_at is before the deal entered its last stage, on %', last_entered;
+    END IF;
+    NEW.closed_at := last_entered;
   END IF;
   RETURN NEW;
 END $$;

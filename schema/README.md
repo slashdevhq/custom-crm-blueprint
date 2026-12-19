@@ -21,7 +21,7 @@ You need permission to create the `btree_gist` extension, and the `crm_app` role
 
 ## Check it
 
-With Docker installed, this starts an empty PostgreSQL, loads the files, runs 59 checks and removes the container:
+With Docker installed, this starts an empty PostgreSQL, loads the files, runs 81 checks and removes the container:
 
 ```bash
 sh schema/check.sh
@@ -62,7 +62,7 @@ REVOKE INSERT, UPDATE, DELETE ON audit_log FROM crm_trusted;
 
 Give each a password from your secret store, and keep the trusted one in a small, separate part of your code. It should set `app.workspace_id` and `app.user_id` too, because the triggers need them.
 
-## When you add a table
+## When you add a table or a view
 
 Row security isn't automatic. The loop in `03_row_security.sql` runs once, so a table you add later is **open to every workspace** until you protect it by hand. For a table called `quotes` with a `workspace_id`:
 
@@ -74,7 +74,19 @@ CREATE POLICY one_workspace ON quotes
 GRANT SELECT, INSERT, UPDATE, DELETE ON quotes TO crm_app;
 ```
 
-Then add a row for both test workspaces in `checks.sql`. The checks fail if a table with a `workspace_id` isn't protected, or has no test rows.
+**Start every unique key with `workspace_id`,** such as `UNIQUE (workspace_id, number)`. Otherwise a "duplicate" error can tell one workspace what another one has.
+
+**Create views with `security_invoker`.** A normal view reads its tables with the rights of whoever created it, so it can skip row security:
+
+```sql
+CREATE VIEW open_deals WITH (security_invoker = true) AS
+  SELECT * FROM deals WHERE status = 'open' AND deleted_at IS NULL;
+GRANT SELECT ON open_deals TO crm_app;
+```
+
+A materialized view can't have row security at all, so don't let the app's role read one.
+
+Then add a row for both test workspaces in `checks.sql`. The checks fail if a table with a `workspace_id` isn't protected or has no test rows, if a unique key doesn't start with `workspace_id`, or if a view skips `security_invoker`.
 
 ## What the audit log covers
 

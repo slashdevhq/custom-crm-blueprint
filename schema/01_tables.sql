@@ -7,6 +7,9 @@
 --
 -- Every table carries workspace_id, and every link between tables includes it.
 -- That way a deal in one workspace can never point at a company in another.
+--
+-- Every unique key starts with workspace_id too. Otherwise a "duplicate" error could
+-- tell one workspace what another one has, even though it can't see the row.
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;  -- needed for the "no overlap" rule on stage history
 
@@ -44,7 +47,7 @@ CREATE TABLE role_permissions (
                   ('companies','people','deals','activities','tasks','reports','imports','settings')),
   action        text NOT NULL CHECK (action IN ('view','create','edit','delete','export')),
   scope         text NOT NULL CHECK (scope IN ('own','team','all')),
-  PRIMARY KEY (role_id, resource, action),
+  PRIMARY KEY (workspace_id, role_id, resource, action),
   FOREIGN KEY (workspace_id, role_id) REFERENCES roles (workspace_id, id) ON DELETE CASCADE
 );
 
@@ -75,7 +78,7 @@ CREATE TABLE team_members (
   team_id       bigint NOT NULL,
   user_id       bigint NOT NULL,
   is_lead       boolean NOT NULL DEFAULT false,
-  PRIMARY KEY (team_id, user_id),
+  PRIMARY KEY (workspace_id, team_id, user_id),
   FOREIGN KEY (workspace_id, team_id) REFERENCES teams (workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, user_id) REFERENCES memberships (workspace_id, user_id)
 );
@@ -129,7 +132,7 @@ CREATE TABLE person_emails (
   FOREIGN KEY (workspace_id, person_id) REFERENCES people (workspace_id, id)
 );
 CREATE UNIQUE INDEX person_emails_email_key ON person_emails (workspace_id, lower(email));
-CREATE UNIQUE INDEX person_emails_one_primary ON person_emails (person_id) WHERE is_primary;
+CREATE UNIQUE INDEX person_emails_one_primary ON person_emails (workspace_id, person_id) WHERE is_primary;
 
 -- Phones are not unique on purpose: a front desk number is shared.
 CREATE TABLE person_phones (
@@ -140,7 +143,7 @@ CREATE TABLE person_phones (
   is_primary    boolean NOT NULL DEFAULT false,
   sms_consent_at timestamptz,
   opted_out_at  timestamptz,
-  UNIQUE (person_id, phone_e164),
+  UNIQUE (workspace_id, person_id, phone_e164),
   FOREIGN KEY (workspace_id, person_id) REFERENCES people (workspace_id, id)
 );
 CREATE INDEX person_phones_lookup ON person_phones (workspace_id, phone_e164);
@@ -158,7 +161,7 @@ CREATE TABLE company_people (
   FOREIGN KEY (workspace_id, company_id) REFERENCES companies (workspace_id, id),
   FOREIGN KEY (workspace_id, person_id) REFERENCES people (workspace_id, id)
 );
-CREATE UNIQUE INDEX company_people_current ON company_people (company_id, person_id) WHERE ended_on IS NULL;
+CREATE UNIQUE INDEX company_people_current ON company_people (workspace_id, company_id, person_id) WHERE ended_on IS NULL;
 CREATE INDEX company_people_person ON company_people (person_id);
 
 -- ---------------------------------------------------------------------- deals
@@ -183,8 +186,8 @@ CREATE TABLE stages (
   archived_at   timestamptz,
   UNIQUE (workspace_id, pipeline_id, id),
   UNIQUE (workspace_id, id),
-  UNIQUE (pipeline_id, name),
-  UNIQUE (pipeline_id, position) DEFERRABLE INITIALLY DEFERRED,  -- lets you reorder in one go
+  UNIQUE (workspace_id, pipeline_id, name),
+  UNIQUE (workspace_id, pipeline_id, position) DEFERRABLE INITIALLY DEFERRED,  -- lets you reorder in one go
   FOREIGN KEY (workspace_id, pipeline_id) REFERENCES pipelines (workspace_id, id)
 );
 
@@ -242,7 +245,7 @@ CREATE TABLE deal_people (
   deal_id       bigint NOT NULL,
   person_id     bigint NOT NULL,
   part          text,  -- decision maker, billing, user
-  PRIMARY KEY (deal_id, person_id),
+  PRIMARY KEY (workspace_id, deal_id, person_id),
   FOREIGN KEY (workspace_id, deal_id) REFERENCES deals (workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, person_id) REFERENCES people (workspace_id, id)
 );
@@ -264,7 +267,7 @@ CREATE TABLE deal_stage_history (
   FOREIGN KEY (workspace_id, moved_by) REFERENCES memberships (workspace_id, user_id),
   -- a deal can't be in two stages at the same moment
   CONSTRAINT deal_stage_history_no_overlap
-    EXCLUDE USING gist (deal_id WITH =, tstzrange(entered_at, left_at) WITH &&)
+    EXCLUDE USING gist (workspace_id WITH =, deal_id WITH =, tstzrange(entered_at, left_at) WITH &&)
 );
 CREATE INDEX deal_stage_history_stage ON deal_stage_history (stage_id);
 
@@ -301,7 +304,7 @@ CREATE TABLE activity_links (
   person_id     bigint,
   deal_id       bigint,
   CHECK (num_nonnulls(company_id, person_id, deal_id) = 1),
-  UNIQUE NULLS NOT DISTINCT (activity_id, company_id, person_id, deal_id),
+  UNIQUE NULLS NOT DISTINCT (workspace_id, activity_id, company_id, person_id, deal_id),
   FOREIGN KEY (workspace_id, activity_id) REFERENCES activities (workspace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (workspace_id, company_id) REFERENCES companies (workspace_id, id),
   FOREIGN KEY (workspace_id, person_id) REFERENCES people (workspace_id, id),
@@ -314,11 +317,12 @@ CREATE INDEX activity_links_deal ON activity_links (deal_id) WHERE deal_id IS NO
 -- The text of a note. Notes get edited, so the text lives apart from the
 -- timeline entry (an activity with kind = 'note') that says when it was written.
 CREATE TABLE notes (
-  activity_id   bigint PRIMARY KEY,
   workspace_id  bigint NOT NULL,
+  activity_id   bigint NOT NULL,
   body          text NOT NULL,
   is_pinned     boolean NOT NULL DEFAULT false,
   updated_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, activity_id),
   FOREIGN KEY (workspace_id, activity_id) REFERENCES activities (workspace_id, id) ON DELETE CASCADE
 );
 
@@ -382,7 +386,7 @@ CREATE TABLE import_rows (
   raw           jsonb NOT NULL,
   result        text NOT NULL DEFAULT 'pending' CHECK (result IN ('pending','created','updated','skipped','failed')),
   message       text,
-  PRIMARY KEY (import_id, row_number),
+  PRIMARY KEY (workspace_id, import_id, row_number),
   FOREIGN KEY (workspace_id, import_id) REFERENCES imports (workspace_id, id) ON DELETE CASCADE,
   CHECK (result <> 'failed' OR message IS NOT NULL)
 );
