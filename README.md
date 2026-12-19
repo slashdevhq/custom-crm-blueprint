@@ -1,4 +1,4 @@
-<a href="https://slashdev.io/custom-crm-development"><img src="assets/banner.jpg" alt="Custom CRM: build or buy? How to decide, what to build first, and a data model you can start from. Decision guide, PostgreSQL schema, working example and templates. By Slashdev" width="100%"></a>
+<a href="https://slashdev.io/playbooks/custom-crm-vs-salesforce-3-year-tco"><img src="assets/banner.jpg" alt="Custom CRM: build or buy? How to decide, what to build first, and a data model you can start from. Decision guide, PostgreSQL schema, working example and templates. By Slashdev" width="100%"></a>
 
 # Custom CRM: should you build one or buy one?
 
